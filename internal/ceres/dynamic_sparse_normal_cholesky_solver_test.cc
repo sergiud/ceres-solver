@@ -1,5 +1,5 @@
 // Ceres Solver - A fast non-linear least squares minimizer
-// Copyright 2023 Google Inc. All rights reserved.
+// Copyright 2026 Google Inc. All rights reserved.
 // http://ceres-solver.org/
 //
 // Redistribution and use in source and binary forms, with or without
@@ -29,6 +29,7 @@
 // Author: sameeragarwal@google.com (Sameer Agarwal)
 
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "Eigen/Cholesky"
@@ -96,14 +97,29 @@ class DynamicSparseNormalCholeskySolverTest : public ::testing::Test {
 
   void TestSolver(
       const SparseLinearAlgebraLibraryType sparse_linear_algebra_library_type,
-      const OrderingType ordering_type) {
+      const OrderingType ordering_type,
+      const bool use_mixed_precision_solves = false) {
+    // Single precision solves reach the tolerance after a few refinement
+    // iterations.
+    constexpr int kMixedPrecisionRefinementIterations = 5;
     LinearSolver::Options options;
     options.type = SPARSE_NORMAL_CHOLESKY;
     options.dynamic_sparsity = true;
     options.sparse_linear_algebra_library_type =
         sparse_linear_algebra_library_type;
     options.ordering_type = ordering_type;
+    options.use_mixed_precision_solves = use_mixed_precision_solves;
+    if (use_mixed_precision_solves) {
+      options.max_num_refinement_iterations =
+          kMixedPrecisionRefinementIterations;
+    }
     ContextImpl context;
+#ifndef CERES_NO_CUDA
+    if (sparse_linear_algebra_library_type == CUDA_SPARSE) {
+      std::string message;
+      ASSERT_TRUE(context.InitCuda(&message)) << message;
+    }
+#endif  // CERES_NO_CUDA
     options.context = &context;
     TestSolver(options, nullptr);
     TestSolver(options, D_.get());
@@ -125,6 +141,32 @@ TEST_F(DynamicSparseNormalCholeskySolverTest, SuiteSparseNESDIS) {
 }
 #endif
 #endif
+
+#ifndef CERES_NO_MKL
+TEST_F(DynamicSparseNormalCholeskySolverTest, MklAMD) {
+  TestSolver(MKL_SPARSE, OrderingType::AMD);
+}
+
+TEST_F(DynamicSparseNormalCholeskySolverTest, MklNESDIS) {
+  TestSolver(MKL_SPARSE, OrderingType::NESDIS);
+}
+
+TEST_F(DynamicSparseNormalCholeskySolverTest, MklMixedPrecision) {
+  TestSolver(
+      MKL_SPARSE, OrderingType::AMD, /*use_mixed_precision_solves=*/true);
+}
+#endif  // CERES_NO_MKL
+
+#ifndef CERES_NO_CUDSS
+TEST_F(DynamicSparseNormalCholeskySolverTest, CudaAMD) {
+  TestSolver(CUDA_SPARSE, OrderingType::AMD);
+}
+
+TEST_F(DynamicSparseNormalCholeskySolverTest, CudaMixedPrecision) {
+  TestSolver(
+      CUDA_SPARSE, OrderingType::AMD, /*use_mixed_precision_solves=*/true);
+}
+#endif  // CERES_NO_CUDSS
 
 #ifdef CERES_USE_EIGEN_SPARSE
 TEST_F(DynamicSparseNormalCholeskySolverTest, EigenAMD) {
