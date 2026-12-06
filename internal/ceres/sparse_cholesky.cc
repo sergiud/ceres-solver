@@ -1,5 +1,5 @@
 // Ceres Solver - A fast non-linear least squares minimizer
-// Copyright 2023 Google Inc. All rights reserved.
+// Copyright 2026 Google Inc. All rights reserved.
 // http://ceres-solver.org/
 //
 // Redistribution and use in source and binary forms, with or without
@@ -39,6 +39,7 @@
 #include "ceres/cuda_sparse_cholesky.h"
 #include "ceres/eigensparse.h"
 #include "ceres/iterative_refiner.h"
+#include "ceres/mkl_sparse.h"
 #include "ceres/suitesparse.h"
 
 namespace ceres::internal {
@@ -89,6 +90,20 @@ std::unique_ptr<SparseCholesky> SparseCholesky::Create(
       LOG(FATAL) << "Ceres was compiled without support for Apple's Accelerate "
                  << "framework solvers.";
 #endif
+    case MKL_SPARSE:
+#ifndef CERES_NO_MKL
+      if (options.use_mixed_precision_solves) {
+        sparse_cholesky = MklSparseCholesky<float>::Create(
+            options.ordering_type, options.num_threads);
+      } else {
+        sparse_cholesky = MklSparseCholesky<double>::Create(
+            options.ordering_type, options.num_threads);
+      }
+      break;
+#else
+      LOG(FATAL) << "Ceres was compiled without support for oneMKL.";
+#endif
+
     case CUDA_SPARSE:
 #ifndef CERES_NO_CUDSS
       if (options.use_mixed_precision_solves) {
