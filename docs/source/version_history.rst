@@ -55,6 +55,11 @@ New Features
    one of oneMKL. (Sergiu Deitsch)
 #. Added the Intel oneMKL PARDISO sparse Cholesky factorization, selected by
    ``MKL_SPARSE``. (Sergiu Deitsch)
+#. ``SPARSE_SCHUR`` with ``EIGEN_SPARSE`` and ``MKL_SPARSE`` eliminates the
+   parameter blocks of the first elimination group in the order of the
+   earliest other parameter block they share a residual block with, which
+   speeds up the Schur elimination of large bundle adjustment problems.
+   (Sergiu Deitsch)
 
 
 Backward Incompatible API Changes

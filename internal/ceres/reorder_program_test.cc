@@ -31,7 +31,9 @@
 #include "ceres/reorder_program.h"
 
 #include <deque>
+#include <limits>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <string>
 #include <tuple>
@@ -492,6 +494,59 @@ TEST_P(SchurOrderingTest, KeepsCouplingWhoseCountsCancel) {
   }
   ASSERT_NO_FATAL_FAILURE(Reorder());
   EXPECT_EQ(parameter_blocks().back()->user_state(), &cameras_[kCenter]);
+}
+
+// Points are eliminated in the order of the first camera they observe, so that
+// consecutive points update nearby blocks of the Schur complement.
+TEST_P(SchurOrderingTest, SortsPointsByFirstCamera) {
+  // No camera ordering sorts the points in their original order because the
+  // first and the fifth point observe the same camera and the points in
+  // between observe the other cameras.
+  const std::vector<std::vector<int>> observed_cameras{
+      {3}, {2}, {1}, {0}, {3}, {0, 3}};
+  for (const std::vector<int>& cameras : observed_cameras) {
+    AddPoint(cameras);
+  }
+  ASSERT_NO_FATAL_FAILURE(Reorder());
+
+  const int num_points = static_cast<int>(points_.size());
+  std::vector<int> camera_positions(kNumCameras);
+  for (int camera = 0; camera < kNumCameras; ++camera) {
+    for (int position = num_points; position < num_points + kNumCameras;
+         ++position) {
+      if (parameter_blocks()[position]->user_state() == &cameras_[camera]) {
+        camera_positions[camera] = position;
+      }
+    }
+  }
+  std::vector<int> first_camera_positions(num_points,
+                                          std::numeric_limits<int>::max());
+  for (int point = 0; point < num_points; ++point) {
+    for (const int camera : observed_cameras[point]) {
+      first_camera_positions[point] =
+          std::min(first_camera_positions[point], camera_positions[camera]);
+    }
+  }
+
+  std::vector<int> expected_points(num_points);
+  std::iota(expected_points.begin(), expected_points.end(), 0);
+  auto by_first_camera = [&first_camera_positions](const int lhs,
+                                                   const int rhs) {
+    return first_camera_positions[lhs] < first_camera_positions[rhs];
+  };
+  ASSERT_FALSE(std::is_sorted(
+      expected_points.begin(), expected_points.end(), by_first_camera));
+  std::stable_sort(
+      expected_points.begin(), expected_points.end(), by_first_camera);
+  std::vector<const double*> expected_point_blocks;
+  for (const int point : expected_points) {
+    expected_point_blocks.push_back(&points_[point]);
+  }
+  std::vector<const double*> point_blocks;
+  for (int position = 0; position < num_points; ++position) {
+    point_blocks.push_back(parameter_blocks()[position]->user_state());
+  }
+  EXPECT_THAT(point_blocks, ::testing::ElementsAreArray(expected_point_blocks));
 }
 
 // There is nothing to order if every parameter block is eliminated.

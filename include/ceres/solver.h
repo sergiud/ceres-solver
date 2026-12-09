@@ -519,7 +519,10 @@ class CERES_EXPORT Solver {
     //
     // ONLY the lowest group is used to compute the Schur complement, and AMD
     // or NESDIS is used to compute a fill reducing ordering for the Schur
-    // Complement (or its preconditioner).
+    // Complement (or its preconditioner). With EIGEN_SPARSE and MKL_SPARSE,
+    // the SPARSE_SCHUR solver eliminates the parameter blocks of the lowest
+    // group sorted by the position of the earliest parameter block outside
+    // this group that they share a residual block with.
     std::shared_ptr<ParameterBlockOrdering> linear_solver_ordering;
 
     // Use an explicitly computed Schur complement matrix with

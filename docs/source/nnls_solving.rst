@@ -1211,7 +1211,10 @@ b. ``linear_solver_type = SPARSE_SCHUR/DENSE_SCHUR/ITERATIVE_SCHUR``
    Only the lowest-numbered group is used to compute the Schur complement, and
    ``AMD`` or ``NESDIS`` is used to compute a fill reducing ordering
    for the Schur Complement (or its preconditioner) as requested by
-   the user.
+   the user. With ``EIGEN_SPARSE`` and ``MKL_SPARSE``, the
+   ``SPARSE_SCHUR`` solver eliminates the parameter blocks of the lowest
+   group sorted by the position of the earliest parameter block outside
+   this group that they share a residual block with.
 
 
 .. _section-solver-options:

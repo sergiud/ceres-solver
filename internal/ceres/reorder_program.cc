@@ -31,6 +31,7 @@
 #include "ceres/reorder_program.h"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -483,7 +484,8 @@ static void ReorderSchurComplementColumnsUsingSuiteSparse(
 
 // Orders the f_blocks, i.e., the columns of the Schur complement, using a fill
 // reducing ordering of its block sparsity pattern computed by the sparse
-// linear algebra library. The e_blocks keep their order.
+// linear algebra library, and the e_blocks by the f_blocks they share a
+// residual block with.
 static bool ReorderSchurComplementColumns(
     const SparseLinearAlgebraLibraryType sparse_linear_algebra_library_type,
     const LinearSolverOrderingType ordering_type,
@@ -530,14 +532,44 @@ static bool ReorderSchurComplementColumns(
     return false;
   }
 
+  // Eliminate the e_blocks in the order of the first f_block they share a
+  // residual block with. In bundle adjustment, points observed by the same
+  // cameras are then eliminated consecutively, which speeds up the Schur
+  // elimination of large problems compared to the original order of the
+  // points. The constrained ordering of SuiteSparse also reorders the
+  // e_blocks.
+  std::vector<int> f_positions(num_f_blocks);
+  for (int position = 0; position < num_f_blocks; ++position) {
+    f_positions[f_ordering[position]] = position;
+  }
+  std::vector<int> row_first_f_positions(num_rows,
+                                         std::numeric_limits<int>::max());
+  for (int f_block = 0; f_block < num_f_blocks; ++f_block) {
+    for (SparseMatrix::InnerIterator it(F, f_block); it; ++it) {
+      int& row_position = row_first_f_positions[it.row()];
+      row_position = std::min(row_position, f_positions[f_block]);
+    }
+  }
+  std::vector<int> first_f_positions(size_of_first_elimination_group,
+                                     std::numeric_limits<int>::max());
+  for (int e_block = 0; e_block < size_of_first_elimination_group; ++e_block) {
+    for (SparseMatrix::InnerIterator it(E, e_block); it; ++it) {
+      first_f_positions[e_block] =
+          std::min(first_f_positions[e_block], row_first_f_positions[it.row()]);
+    }
+  }
+  std::vector<int> e_ordering(size_of_first_elimination_group);
+  absl::c_iota(e_ordering, 0);
+  absl::c_stable_sort(e_ordering,
+                      [&first_f_positions](const int lhs, const int rhs) {
+                        return first_f_positions[lhs] < first_f_positions[rhs];
+                      });
+
   const std::vector<ParameterBlock*>& parameter_blocks =
       program->parameter_blocks();
   std::vector<ParameterBlock*> ordering(num_cols);
-
-  // The ordering of the first size_of_first_elimination_group does
-  // not matter, so we preserve the existing ordering.
   for (int i = 0; i < size_of_first_elimination_group; ++i) {
-    ordering[i] = parameter_blocks[i];
+    ordering[i] = parameter_blocks[e_ordering[i]];
   }
 
   // For the rest of the blocks, use the fill reducing ordering.
